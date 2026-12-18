@@ -31,11 +31,18 @@ if [[ ! -f $skill_md || -L $skill_md ]]; then
 fi
 
 frontmatter=$(awk '
+  function trim(value) {
+    sub(/^[[:space:]]+/, "", value)
+    sub(/[[:space:]]+$/, "", value)
+    return value
+  }
   NR == 1 { if ($0 != "---") exit 1; inside = 1; next }
   inside && $0 == "---" { closed = 1; exit }
-  inside && /^name:[[:space:]]*/ { sub(/^name:[[:space:]]*/, ""); name = $0 }
-  inside && /^description:[[:space:]]*/ { sub(/^description:[[:space:]]*/, ""); description = $0 }
+  inside && /^name:[[:space:]]*/ { sub(/^name:[[:space:]]*/, ""); name = trim($0) }
+  inside && /^description:[[:space:]]*/ { sub(/^description:[[:space:]]*/, ""); description = trim($0) }
   END {
+    if (name == "\"\"" || name == "\047\047") name = ""
+    if (description == "\"\"" || description == "\047\047") description = ""
     if (!closed || name == "" || description == "") exit 1
     print name
     print description
@@ -47,9 +54,10 @@ frontmatter=$(awk '
 
 if [[ -n $frontmatter ]]; then
   skill_frontmatter_name=$(printf '%s\n' "$frontmatter" | sed -n '1p')
-  if [[ $skill_frontmatter_name =~ ^[\"\047](.*)[\"\047]$ ]]; then
-    skill_frontmatter_name=${BASH_REMATCH[1]}
-  fi
+  case $skill_frontmatter_name in
+    \"*\") skill_frontmatter_name=${skill_frontmatter_name:1:${#skill_frontmatter_name}-2} ;;
+    \'*\') skill_frontmatter_name=${skill_frontmatter_name:1:${#skill_frontmatter_name}-2} ;;
+  esac
 
   if [[ ! $skill_frontmatter_name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ${#skill_frontmatter_name} -gt 64 ]]; then
     fail "Skill name must be 1-64 lowercase letters, numbers, and single hyphens."
@@ -59,33 +67,44 @@ if [[ -n $frontmatter ]]; then
   fi
 fi
 
-if grep -En '(^|[[:space:]("])/[[:alnum:]_.-]+/|(^|[[:space:]("])~/' "$skill_md" >/dev/null; then
-  fail "SKILL.md contains a potentially unsafe absolute path."
-fi
-
-while IFS= read -r link; do
-  [[ -z $link ]] && continue
+check_local_link() {
+  local link=$1
   case $link in
-    http://*|https://*|mailto:*|\#*) continue ;;
+    http://*|https://*|mailto:*|\#*) return ;;
     /*|~/*)
       fail "Absolute local link is not allowed: $link"
-      continue
+      return
       ;;
   esac
   link=${link%%\#*}
   link=${link%%\?*}
-  [[ -z $link ]] && continue
+  [[ -z $link ]] && return
   if [[ ! -e "$skill_dir/$link" ]]; then
     fail "Referenced local file does not exist: $link"
   fi
-done < <(sed -nE 's/.*\]\(([^ )]+).*/\1/p' "$skill_md")
+}
+
+markdown_link_pattern='\]\(([^ )]+)\)'
+while IFS= read -r line; do
+  remainder=$line
+  while [[ $remainder =~ $markdown_link_pattern ]]; do
+    link=${BASH_REMATCH[1]}
+    match=${BASH_REMATCH[0]}
+    check_local_link "$link"
+    remainder=${remainder#*"$match"}
+  done
+done < "$skill_md"
 
 if find "$skill_dir" -type l -print | grep . >/dev/null; then
   fail "Symbolic links are not allowed inside a skill directory."
 fi
 
 secret_pattern='-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|(api[_-]?key|token|password|secret)[[:space:]]*[:=][[:space:]]*[A-Za-z0-9_./+=-]{20,}'
+absolute_path_pattern='(^|[[:space:]("])/[[:alnum:]_.-]+/|(^|[[:space:]("])~[/]|(^|[[:space:]("])/(bin|boot|dev|etc|home|lib|media|mnt|opt|proc|root|run|srv|sys|tmp|usr|var|Users|Volumes|System|private)(/|[[:space:]")]|$)'
 while IFS= read -r file; do
+  if grep -En "$absolute_path_pattern" "$file" >/dev/null; then
+    fail "Potentially unsafe absolute path found in: ${file#"$skill_dir"/}"
+  fi
   if grep -Eiq -e "$secret_pattern" "$file"; then
     fail "Possible secret or private key found in: ${file#"$skill_dir"/}"
   fi

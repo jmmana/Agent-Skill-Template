@@ -31,6 +31,7 @@ if ! command -v zip >/dev/null 2>&1; then
 fi
 
 archive="$output_dir/$skill_name.zip"
+rm -f "$archive"
 (
   cd "$(dirname "$skill_dir")"
   zip -qr "$archive" "$skill_name"

@@ -1,5 +1,5 @@
-# Local Claude Code configuration
-.claude/
+# Local Claude Code settings (keep project skills versionable)
+.claude/settings.local.json
 
 # Generated skill archives
 *.zip
