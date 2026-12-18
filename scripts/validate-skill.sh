@@ -79,8 +79,17 @@ check_local_link() {
   link=${link%%\#*}
   link=${link%%\?*}
   [[ -z $link ]] && return
-  if [[ ! -e "$skill_dir/$link" ]]; then
+  local target="$skill_dir/$link"
+  local resolved
+  if [[ ! -e $target ]]; then
     fail "Referenced local file does not exist: $link"
+  elif [[ -d $target ]]; then
+    resolved=$(cd "$target" 2>/dev/null && pwd -P)
+  else
+    resolved="$(cd "$(dirname "$target")" 2>/dev/null && pwd -P)/${target##*/}"
+  fi
+  if [[ -n ${resolved:-} && $resolved != "$skill_dir" && $resolved != "$skill_dir/"* ]]; then
+    fail "Referenced local file escapes the skill directory: $link"
   fi
 }
 
