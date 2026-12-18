@@ -1,0 +1,11 @@
+# Local Claude Code configuration
+.claude/
+
+# Generated skill archives
+*.zip
+
+# Editor and operating-system files
+.DS_Store
+*~
+*.swp
+*.swo

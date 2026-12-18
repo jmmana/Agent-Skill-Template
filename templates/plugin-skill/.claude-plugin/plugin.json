@@ -1,0 +1,5 @@
+{
+  "name": "agent-skill-template-example",
+  "description": "A minimal example plugin containing one sample skill.",
+  "version": "0.1.0"
+}

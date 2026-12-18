@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+failures=0
+fail() {
+  printf 'ERROR: %s\n' "$*" >&2
+  failures=$((failures + 1))
+}
+
+if [[ $# -ne 1 || -z ${1:-} ]]; then
+  printf 'Usage: %s <path-to-skill>\n' "${0##*/}" >&2
+  exit 2
+fi
+
+skill_path=$1
+if [[ ! -d $skill_path ]]; then
+  fail "Skill directory does not exist: $skill_path"
+  exit 1
+fi
+
+if ! skill_dir=$(cd "$skill_path" 2>/dev/null && pwd -P); then
+  fail "Cannot access skill directory: $skill_path"
+  exit 1
+fi
+
+skill_name=${skill_dir##*/}
+skill_md="$skill_dir/SKILL.md"
+if [[ ! -f $skill_md || -L $skill_md ]]; then
+  fail "SKILL.md is missing or is a symbolic link."
+  exit 1
+fi
+
+frontmatter=$(awk '
+  NR == 1 { if ($0 != "---") exit 1; inside = 1; next }
+  inside && $0 == "---" { closed = 1; exit }
+  inside && /^name:[[:space:]]*/ { sub(/^name:[[:space:]]*/, ""); name = $0 }
+  inside && /^description:[[:space:]]*/ { sub(/^description:[[:space:]]*/, ""); description = $0 }
+  END {
+    if (!closed || name == "" || description == "") exit 1
+    print name
+    print description
+  }
+' "$skill_md" 2>/dev/null) || {
+  fail "SKILL.md must start with YAML frontmatter containing non-empty name and description fields."
+  frontmatter=''
+}
+
+if [[ -n $frontmatter ]]; then
+  skill_frontmatter_name=$(printf '%s\n' "$frontmatter" | sed -n '1p')
+  if [[ $skill_frontmatter_name =~ ^[\"\047](.*)[\"\047]$ ]]; then
+    skill_frontmatter_name=${BASH_REMATCH[1]}
+  fi
+
+  if [[ ! $skill_frontmatter_name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ${#skill_frontmatter_name} -gt 64 ]]; then
+    fail "Skill name must be 1-64 lowercase letters, numbers, and single hyphens."
+  fi
+  if [[ $skill_frontmatter_name != "$skill_name" ]]; then
+    fail "Folder name '$skill_name' must match frontmatter name '$skill_frontmatter_name'."
+  fi
+fi
+
+if grep -En '(^|[[:space:]("])/[[:alnum:]_.-]+/|(^|[[:space:]("])~/' "$skill_md" >/dev/null; then
+  fail "SKILL.md contains a potentially unsafe absolute path."
+fi
+
+while IFS= read -r link; do
+  [[ -z $link ]] && continue
+  case $link in
+    http://*|https://*|mailto:*|\#*) continue ;;
+    /*|~/*)
+      fail "Absolute local link is not allowed: $link"
+      continue
+      ;;
+  esac
+  link=${link%%\#*}
+  link=${link%%\?*}
+  [[ -z $link ]] && continue
+  if [[ ! -e "$skill_dir/$link" ]]; then
+    fail "Referenced local file does not exist: $link"
+  fi
+done < <(sed -nE 's/.*\]\(([^ )]+).*/\1/p' "$skill_md")
+
+if find "$skill_dir" -type l -print | grep . >/dev/null; then
+  fail "Symbolic links are not allowed inside a skill directory."
+fi
+
+secret_pattern='-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|(api[_-]?key|token|password|secret)[[:space:]]*[:=][[:space:]]*[A-Za-z0-9_./+=-]{20,}'
+while IFS= read -r file; do
+  if grep -Eiq -e "$secret_pattern" "$file"; then
+    fail "Possible secret or private key found in: ${file#"$skill_dir"/}"
+  fi
+done < <(find "$skill_dir" -type f -print)
+
+if (( failures > 0 )); then
+  printf 'Validation failed with %d error(s).\n' "$failures" >&2
+  exit 1
+fi
+
+printf 'Valid skill: %s\n' "$skill_name"

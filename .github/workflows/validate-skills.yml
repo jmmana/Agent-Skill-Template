@@ -1,0 +1,25 @@
+name: Validate skills
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax
+        run: |
+          find scripts templates -type f -name '*.sh' -print0 | while IFS= read -r -d '' file; do
+            bash -n "$file"
+          done
+      - name: Validate template and example skills
+        run: |
+          set -e
+          find templates examples/skills -type f -name SKILL.md -print0 | while IFS= read -r -d '' skill; do
+            ./scripts/validate-skill.sh "$(dirname "$skill")"
+          done
