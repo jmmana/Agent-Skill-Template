@@ -12,5 +12,5 @@ jobs:
       - name: Validate templates
         run: |
           for skill in templates/basic-skill templates/advanced-skill templates/plugin-skill/skills/example-skill; do
-            ./scripts/validate-skill.sh "$skill"
+            bash ./scripts/validate-skill.sh "$skill"
           done
