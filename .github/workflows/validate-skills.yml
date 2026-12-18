@@ -1,0 +1,16 @@
+name: Validate skills
+on:
+  push:
+  pull_request:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax
+        run: bash -n scripts/*.sh templates/advanced-skill/scripts/*.sh
+      - name: Validate templates
+        run: |
+          for skill in templates/basic-skill templates/advanced-skill templates/plugin-skill/skills/example-skill; do
+            bash ./scripts/validate-skill.sh "$skill"
+          done
